@@ -1,103 +1,64 @@
-# Pj1: Perception System Concept and Design
+cd ~/Computer-Vision-and-Deep-learning-PJ1
+cat <<'EOF' > Pj1/README.md
+# Pj1: Perception System Concept and Design (+ Pertemuan 9: MLflow & MLOps)
 
 Natasyahratu Zulharni | 4222401005 | RET503 Computer Vision and Deep Learning
 
-Sistem persepsi untuk Security Patrol Robot yang mendeteksi **mobil (car)** dan **motor (motorcycle)** dengan YOLO26n, dari rancangan sampai model yang terukur. Alur yang sama dengan P3 dan P4, tetapi memakai dataset foto kelompok, bukan subset COCO.
+Sistem persepsi untuk Security Patrol Robot yang mendeteksi **mobil (car)** dan **motor (motorcycle)** dengan YOLO26n, mulai dari rancangan dataset, pelatihan eksperimen, hingga pencatatan MLOps menggunakan **MLflow** dan pemilihan model **champion** untuk dibawa ke Pertemuan 10 (konversi ONNX/TensorRT).
 
 ## 1. Lingkup persepsi
 
-Robot patroli perlu membedakan mobil dan motor di lingkungan sekitar saat berpatroli. Keluaran yang dibutuhkan sistem: kelas objek (car atau motorcycle) dan kotak pembatas di dalam gambar kamera.
+Robot patroli perlu membedakan mobil dan motor di lingkungan sekitar saat berpatroli. Keluaran yang dibutuhkan sistem: kelas objek (`car` atau `motorcycle`) dan kotak pembatas di dalam gambar kamera.
 
-## 2. Target kinerja
-
-Isi dari dokumen desain kelompok (minggu 3). Ganti tanda `[ISI]`:
-
-| Ukuran | Target | Hasil terukur |
-|---|---|---|
-| mAP50-95 (test) | [ISI] | 0,911 |
-| FPS di perangkat robot | [ISI] | belum diukur di perangkat robot |
-| Latensi per gambar | [ISI] ms | lihat catatan di bagian 5 |
-
-## 3. Rancangan pipeline
-
-Kamera: [ISI jenis dan resolusi]. Posisi pemasangan: [ISI]. Perangkat komputasi: [ISI].
-
-```
-Kamera -> Praproses (resize ke imgsz) -> YOLO26n -> NMS dan ambang kepercayaan -> Kelas dan kotak -> [ISI keluaran ke sistem robot]
-```
-
-## 4. Dataset
+## 2. Dataset
 
 - Sumber: 114 foto mobil dan motor dari internet (disiapkan oleh anggota kelompok). 103 foto dipakai karena memiliki kotak objek, 11 foto dilewati karena tidak berisi objek yang terdeteksi.
 - Anotasi: label awal dibuat **otomatis** dengan model YOLO pretrained COCO, lalu diperiksa dengan `01_cek_anotasi.py` (0 masalah ditemukan).
-- Jumlah kotak: car 53, motorcycle 81.
+- Jumlah kotak: `car` 53, `motorcycle` 81.
 - Pembagian (`05_split_dataset_yolo.py`, seed 42): train 72, val 20, test 11 gambar.
 - Sidik jari label: `B423D13CAF1C`.
 
-## 5. Eksperimen dan log
+## 3. Eksperimen, Benchmark FPS, dan MLflow Tracking (Pertemuan 9)
 
-Pengaturan sama untuk ketiganya: YOLO26n, 30 epoch, batch 16, seed sama. Dijalankan di Google Colab (GPU Tesla T4) dengan `06_latih_bandingkan.py`.
+Seluruh eksperimen dilatih dan diukur kecepatannya pada perangkat lokal yang sama (CPU, `batch=1`, 10 kali pemanasan), lalu dicatat ke MLflow (`mlflow.db`, experiment `pj1-4222401005`) menggunakan `08_catat_mlflow.py`.
 
-| Eksperimen | Perubahan | Dataset | mAP50 | mAP50-95 | P | R | ms/gambar | Waktu latih | Kesimpulan |
-|---|---|---|---|---|---|---|---|---|---|
-| E1 pretrained | baseline, `imgsz=416` | dataset_pj1 | 0,995 | 0,979 | 0,990 | 1,000 | 14,3 | 1,2 menit | Baseline sangat tinggi sejak epoch pertama |
-| E2 scratch | bobot acak | dataset_pj1 | 0,125 | 0,038 | 0,237 | 0,135 | 5,4 | 1,1 menit | Belum belajar dalam 30 epoch |
-| E3 tuning | `imgsz=640` | dataset_pj1 | 0,995 | 0,985 | 0,988 | 1,000 | 14,0 | 1,3 menit | Setara E1 |
+| Eksperimen | Perubahan Utama | mAP50 | mAP50-95 (val) | Precision | Recall | FPS (CPU) | Latency (ms) | p95 (ms) | % FPS Tercepat | Status |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **E1_pretrained** | Baseline (`yolo26n.pt`, `imgsz=416`, 30 ep) | 0,998 | **0,821** | 0,927 | 1,000 | **29,87** | 33,48 | 60,04 | **98,9%** | **Champion** (`stage=champion`) |
+| E2_scratch | Tanpa pretrained (`yolo26n.yaml`, `imgsz=416`) | 0,236 | 0,065 | 0,325 | 0,383 | 30,20 | 33,12 | 48,87 | 100,0% | Ditolak (underfitting) |
+| E3_tuning | `imgsz=640`, 30 ep | 1,000 | 0,917 | 0,988 | 1,000 | 21,98 | 45,50 | 66,42 | 72,8% | Ditolak (< 80% FPS) |
+| E4_epochs50 | `imgsz=640`, `epochs=50` | 1,000 | 0,935 | 0,991 | 1,000 | 22,24 | 44,97 | 56,70 | 73,6% | Ditolak (< 80% FPS) |
+| E4_mosaic0 | `imgsz=640`, 30 ep, `mosaic=0` | 0,994 | 0,848 | 0,985 | 0,933 | 20,38 | 49,06 | 61,84 | 67,5% | Ditolak (< 80% FPS) |
 
-Model terpilih: **E3** (mAP50-95 val tertinggi). Hasil di data test (11 gambar, 19 kotak, dipakai sekali): **mAP50 0,945, mAP50-95 0,911, precision 0,822, recall 0,978**.
+## 4. Pemilihan Model Champion & Analisis
 
-Hasil E3 per kelas pada data validasi:
+- **Aturan pemilihan champion:** `val_mAP50_95` tertinggi di antara run yang memenuhi batas kecepatan minimal **80% dari run tercepat**.
+- Run tercepat adalah `E2_scratch` (**30,20 FPS**), sehingga ambang batas 80% berada pada **24,16 FPS**.
+- **Champion terpilih: `E1_pretrained`** (`yolo26n.pt`, `imgsz=416`, 30 epoch) dengan **29,87 FPS** (98,9% dari tercepat; latensi 33,48 ms; p95 60,04 ms) dan **`val_mAP50_95` 0,821** (`val_mAP50` 0,998).
+- **Perbandingan dengan kandidat lain:**
+  - `E4_epochs50` (0,935; 22,24 FPS), `E3_tuning` (0,917; 21,98 FPS), dan `E4_mosaic0` (0,848; 20,38 FPS) menghasilkan akurasi lebih tinggi berkat `imgsz=640`, namun ketiganya berada di bawah batas 80% kecepatan (67,5%–73,6%).
+  - Mematikan augmentasi mosaic (`E4_mosaic0`) menurunkan `val_mAP50_95` dari 0,917 (`E3_tuning`) menjadi 0,848, menunjukkan augmentasi mosaic membantu pada dataset kecil.
+  - `E2_scratch` mengalami underfitting parah (`val_mAP50_95` 0,065) karena dilatih tanpa bobot pretrained pada 72 gambar latih.
 
-| Kelas | Gambar | Kotak | Precision | Recall | mAP50 | mAP50-95 |
-|---|---|---|---|---|---|---|
-| car | 6 | 6 | 0,995 | 1,000 | 0,995 | 0,995 |
-| motorcycle | 14 | 15 | 0,981 | 1,000 | 0,995 | 0,975 |
-
-## 6. Analisis
-
-**Transfer learning terbukti penting.** E1 mencapai mAP50-95 0,979, sedangkan E2 hanya 0,038 dengan data dan epoch yang sama. Dengan 72 gambar latih, model dari nol baru mulai belajar pada epoch terakhir.
-
-**E1 dan E3 tidak bisa dibedakan.** Selisih 0,979 dan 0,985 sangat kecil, dan data validasi hanya 20 gambar dengan 21 kotak, sehingga nilainya sudah mendekati batas atas. Kesimpulannya: pada data ini `imgsz=416` dan `imgsz=640` setara, bukan bahwa 640 lebih baik.
-
-**Angka tinggi harus dibaca dengan hati-hati.**
-- Label dibuat otomatis oleh model yang berasal dari COCO, sedangkan model yang kami latih juga berasal dari COCO. Yang terukur sebagian besar adalah kesesuaian dengan pemberi label otomatis, bukan ketepatan terhadap kenyataan.
-- Pada epoch pertama E1 sudah mencapai mAP50-95 0,979. Ini menunjukkan tugasnya sangat mudah bagi bobot pretrained dengan data sebersih ini.
-- Foto berasal dari internet, bukan dari kamera robot, sehingga belum mewakili kondisi sebenarnya (sudut, jarak, pencahayaan, blur gerak).
-
-**Val vs test.** mAP50-95 turun dari 0,985 (val) ke 0,911 (test), dan precision di test hanya 0,822 padahal recall 0,978. Artinya ada deteksi yang dianggap salah. Dugaan: model mendeteksi objek yang benar-benar ada tetapi tidak diberi label oleh pelabel otomatis. Dugaan ini perlu dicek dengan memeriksa gambar test satu per satu. Dengan hanya 11 gambar, angka ini juga sangat tidak stabil.
-
-**Catatan latensi.** Waktu inferensi E3 (640) tercatat 14,0 ms dan E1 (416) 14,3 ms, padahal 640 seharusnya lebih lambat. Pengukuran dilakukan di GPU T4 Colab dengan data sangat kecil dan mengandung noise. Kecepatan untuk target FPS harus diukur ulang pada perangkat robot sebenarnya.
-
-## 7. Keterbatasan
-
-- Data val 20 gambar dan test 11 gambar: selisih kecil antar-eksperimen tidak bermakna.
-- Satu kali run per eksperimen (satu seed).
-- Label otomatis, belum diverifikasi manual seluruhnya.
-- Dataset kecil (103 gambar) dan bukan dari kamera robot.
-- FPS dan latensi di perangkat robot belum diukur.
-
-## 8. Langkah lanjutan
-
-1. Verifikasi dan koreksi label secara manual, terutama gambar test.
-2. Tambah foto dari kamera robot dengan variasi sudut, jarak, dan cahaya.
-3. Ukur FPS dan latensi di perangkat robot dan bandingkan dengan target bagian 2.
-4. Ulangi eksperimen dengan beberapa seed supaya selisih antar-eksperimen bisa dinilai.
-
-## 9. Isi folder
+## 5. Isi folder
 
 | Isi | Lokasi |
 |---|---|
-| Dataset berlabel YOLO | `dataset_yolo/` (contoh gambar berkotak di `dataset_yolo/cek_visual/`) |
+| Skrip pencatat MLflow | `08_catat_mlflow.py` |
+| Database & artefak MLflow | `mlflow.db` dan `mlruns/` |
+| Dataset berlabel YOLO | `dataset_yolo/` |
 | Dataset siap latih (train/val/test dan `data.yaml`) | `dataset_pj1/` |
-| Tabel hasil | `hasil_praktik_4222401005.txt` dan `.csv` |
-| Grafik pelatihan (`results.png`) | `hasil_praktik/E1_pretrained/`, `E2_scratch/`, `E3_tuning/` |
+| Tabel ringkasan hasil | `hasil_praktik_4222401005.txt` dan `.csv` |
+| Hasil eksperimen (E1–E4 + `weights/best.pt`) | `hasil_praktik/` |
 
-Program yang dipakai ada di folder `P3/` (data) dan `P4/` (pelatihan) di repositori ini.
+## 6. Cara melihat dashboard MLflow & menjalankan ulang
 
-## 10. Cara menjalankan ulang
+```bash
+cd Pj1
+source ~/venv-pj1/bin/activate
 
-```
-python P3/01_cek_anotasi.py Pj1/dataset_yolo
-python P3/05_split_dataset_yolo.py Pj1/dataset_yolo Pj1/dataset_pj1
-python P4/06_latih_bandingkan.py --nim 4222401005 --nama "Natasyahratu Zulharni" --data Pj1/dataset_pj1/data.yaml --device 0
-```
+# Catat ulang eksperimen + ukur FPS
+python 08_catat_mlflow.py --nim 4222401005 --ukur-fps --dataset dataset_pj1/images/val
+
+# Jalankan dashboard MLflow (buka http://127.0.0.1:5000, mode Model training)
+mlflow ui --backend-store-uri sqlite:///mlflow.db
