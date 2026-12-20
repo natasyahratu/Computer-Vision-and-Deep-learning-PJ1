@@ -1,7 +1,3 @@
-cd ~/Computer-Vision-and-Deep-learning-PJ1
-cat <<'EOF' > Pj1/README.md
-# Pj1: Perception System Concept and Design (+ Pertemuan 9: MLflow & MLOps)
-
 Natasyahratu Zulharni | 4222401005 | RET503 Computer Vision and Deep Learning
 
 Sistem persepsi untuk Security Patrol Robot yang mendeteksi **mobil (car)** dan **motor (motorcycle)** dengan YOLO26n, mulai dari rancangan dataset, pelatihan eksperimen, hingga pencatatan MLOps menggunakan **MLflow** dan pemilihan model **champion** untuk dibawa ke Pertemuan 10 (konversi ONNX/TensorRT).
